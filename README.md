@@ -4,7 +4,7 @@
 
 **Getting a Windows 11 VM reporting to Defender, then cutting it off from the network and proving it with a live ping.**
 
-<img src="https://img.shields.io/badge/Defender_for_Endpoint-0078D4?style=for-the-badge" alt="Microsoft Defender for Endpoint" />
+<img src="https://img.shields.io/badge/Defender_for_Endpoint-0078D4?style=for-the-badge&logo=microsoft&logoColor=white" alt="Microsoft Defender for Endpoint" />
 <img src="https://img.shields.io/badge/Microsoft_Azure-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white" alt="Microsoft Azure" />
 <img src="https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows" />
 <img src="https://img.shields.io/badge/PowerShell-5391FE?style=for-the-badge&logo=powershell&logoColor=white" alt="PowerShell" />
