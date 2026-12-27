@@ -1,2 +1,259 @@
-# defender-vm-isolation
-Onboarding a VM to Microsoft Defender for Endpoint and isolating it to practice containment
+<div align="center">
+
+# 🔒 Onboarding and Isolating a VM with Microsoft Defender for Endpoint
+
+**Getting a Windows 11 VM reporting to Defender, then cutting it off from the network and proving it with a live ping.**
+
+<img src="https://img.shields.io/badge/Defender_for_Endpoint-0078D4?style=for-the-badge" alt="Microsoft Defender for Endpoint" />
+<img src="https://img.shields.io/badge/Microsoft_Azure-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white" alt="Microsoft Azure" />
+<img src="https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows" />
+<img src="https://img.shields.io/badge/PowerShell-5391FE?style=for-the-badge&logo=powershell&logoColor=white" alt="PowerShell" />
+
+</div>
+
+---
+
+## 📌 Overview
+
+When a computer is compromised, one of the first jobs is to stop the problem from spreading. But you can only contain a device you can see and manage.
+
+In this lab I first **onboarded** an Azure VM to Microsoft Defender for Endpoint and confirmed it was sending data. Then I used **device isolation** to contain it without shutting it down or touching it in person.
+
+To prove the isolation worked, I pinged the VM from my own computer before, during and after.
+
+| | |
+| :-- | :-- |
+| 🎯 **Goal** | Onboard a VM, contain it remotely, confirm it is cut off, then restore it safely |
+| 🧪 **Test** | Continuous ping from my own computer, outside Azure |
+| 🧰 **Tools** | Defender for Endpoint, Azure VM, network security groups, Windows Firewall, PowerShell, KQL |
+
+---
+
+## 🧠 Why Containment Matters
+
+This lab covers the containment step of the incident response life cycle in **NIST SP 800-61 Rev. 2**:
+
+```mermaid
+flowchart LR
+    A["Preparation"] --> B["Detection<br/>& Analysis"] --> C["Containment, Eradication<br/>& Recovery"] --> D["Post-Incident<br/>Activity"]
+    classDef step fill:#0d1117,stroke:#0078D4,stroke-width:2px,color:#ffffff;
+    classDef focus fill:#0078D4,stroke:#ffffff,stroke-width:3px,color:#ffffff;
+    class A,B,D step;
+    class C focus;
+```
+
+Isolation blocks the device's normal network traffic but keeps its connection to the Defender service. That matters for two reasons:
+
+- 🔎 **The investigation can continue,** because the device keeps sending security data.
+- 🔓 **It can be undone remotely,** because Defender can still tell the device to reconnect.
+
+Unplugging the network cable or shutting the machine down would lose both.
+
+---
+
+## 🗺️ Lab Setup
+
+```mermaid
+flowchart LR
+    PC["💻 My computer"] -->|"continuous ping"| NSG["🛡️ Network<br/>security group"] --> VM["🖥️ Azure VM"]
+    VM <-->|"stays open during isolation"| MDE["☁️ Defender for<br/>Endpoint"]
+    ME["👤 Me"] -->|"isolate / release"| MDE
+```
+
+> [!WARNING]
+> This lab turns off the Windows Firewall and exposes the VM to the internet on purpose. Only do this on a disposable lab VM, and close it back up afterward ([see Cleaning Up](#cleaning-up)).
+
+---
+
+## 📡 Part 1: Onboarding the VM
+
+### Opening the Onboarding Page
+
+In the Defender portal, I went to the **Endpoint security** settings, opened **Onboarding** under Device management and chose **Windows** as the operating system.
+
+<p align="center">
+  <img width="800" alt="Defender portal Endpoint security settings with the Onboarding page open and Windows selected" src="part1-onboarding-page.png" />
+  <br />
+  <sub><i>The Onboarding page in the Defender portal.</i></sub>
+</p>
+
+### Running the Onboarding Script
+
+I used the **local script** method, which is meant for onboarding one machine at a time. On the VM, I extracted the onboarding package and ran `WindowsDefenderATPLocalOnboardingScript.cmd`.
+
+Windows warned me that the publisher couldn't be verified, because the script isn't digitally signed. That warning is worth stopping for. I continued because I knew what the script was for: onboarding this VM to my lab's Defender environment.
+
+<p align="center">
+  <img width="800" alt="Windows security warning for the unsigned Defender onboarding script" src="part1-script-warning.png" />
+  <br />
+  <sub><i>The security warning before running the script.</i></sub>
+</p>
+
+The script then asked me to confirm before making any changes:
+
+<p align="center">
+  <img width="800" alt="Defender for Endpoint onboarding script asking for confirmation" src="part1-onboarding-script.png" />
+  <br />
+  <sub><i>The script says a device can take 5 to 30 minutes to appear in the portal.</i></sub>
+</p>
+
+> **At a larger scale:** the script itself says not to use it for big deployments. For many devices, I'd use a tool such as Intune or Group Policy instead.
+
+### Confirming the VM Is Reporting
+
+Running the onboarding step doesn't prove it worked, so I looked for the VM in **Advanced hunting** using KQL:
+
+```kql
+DeviceInfo
+| where DeviceName contains "nelson-mde-test"
+```
+
+<p align="center">
+  <img width="800" alt="DeviceInfo query returning one record for nelson-mde-test" src="part1-device-info.png" />
+  <br />
+  <sub><i>One result: Defender recorded the VM at 9:39:54 AM.</i></sub>
+</p>
+
+Opening the device from the results showed what Defender knew about it: a Windows 11 workstation (25H2) in a workgroup, with no known risks.
+
+<p align="center">
+  <img width="560" alt="Device details for nelson-mde-test showing Windows 11 and no known risks" src="part1-device-details.png" />
+  <br />
+  <sub><i>Device details in the Defender portal.</i></sub>
+</p>
+
+### Confirming Activity Logs Are Arriving
+
+A device can be listed without sending useful logs. I checked for process activity as well:
+
+```kql
+DeviceProcessEvents
+| where DeviceName contains "nelson-mde-test"
+```
+
+<p align="center">
+  <img width="800" alt="DeviceProcessEvents query returning 72 process events from nelson-mde-test" src="part1-process-events.png" />
+  <br />
+  <sub><i>72 process events from the VM, including PowerShell activity.</i></sub>
+</p>
+
+✅ **Confirmed:** the VM was onboarded and sending activity logs, so it was ready to be managed remotely.
+
+---
+
+## 🔒 Part 2: Isolating the VM
+
+### Step 1: Turn Off the Windows Firewall
+
+Windows Firewall blocks incoming pings by default, so I turned it off on the VM for the Domain, Private and Public profiles using `wf.msc`.
+
+This command shows the state of all three profiles. `Enabled` should be `False` for each one:
+
+```powershell
+Get-NetFirewallProfile | Select-Object Name, Enabled
+```
+
+### Step 2: Allow the Ping Through the Network Security Group
+
+A ping has to pass every network security group (NSG) between the internet and the VM. This VM had an NSG called `mdengs` attached to its network interface, so I added an inbound rule that allows everything.
+
+<p align="center">
+  <img width="800" alt="NSG inbound rules with an allow-all rule at priority 100 above the default deny rule" src="step2-nsg-rules.png" />
+  <br />
+  <sub><i>The allow-all rule, clearly named <code>dangerallowallinbound</code>.</i></sub>
+</p>
+
+**Why it works:** Azure checks rules from the lowest priority number up and stops at the first match. My rule is at `100`, so it applies before the default `DenyAllInBound` rule at `65500`.
+
+### Step 3: Start a Continuous Ping
+
+From my own computer, I started a ping that keeps running until I stop it:
+
+```powershell
+ping <VM-PUBLIC-IP> -t
+```
+
+<p align="center">
+  <img width="700" alt="Continuous ping getting steady replies from the VM" src="step3-ping-replies.png" />
+  <br />
+  <sub><i>Before isolation: steady replies, most in under 50 ms.</i></sub>
+</p>
+
+This was my baseline. The VM could be reached from the internet, so any change after this point would come from the isolation.
+
+### Step 4: Isolate the VM
+
+In the Defender portal, I opened **Assets > Devices**, selected `nelson-mde-test` and chose **Isolate Device** from the three-dot menu. It's important to check the device name here, because isolating the wrong computer would cut off someone else.
+
+<p align="center">
+  <img width="800" alt="Defender device menu for nelson-mde-test with Isolate Device circled" src="step4-isolate-device.png" />
+  <br />
+  <sub><i>Choosing Isolate Device for the VM.</i></sub>
+</p>
+
+The Action center recorded the request at **10:33:36 AM** and showed the isolation as applied within the same minute:
+
+<p align="center">
+  <img width="600" alt="Action center showing device isolation configuration applied" src="step4-isolation-applied.png" />
+  <br />
+  <sub><i>Isolation submitted at 10:33:36 AM and applied.</i></sub>
+</p>
+
+At the same time, my ping went from steady replies to nothing:
+
+<p align="center">
+  <img width="700" alt="Ping replies changing to Request timed out after the VM was isolated" src="step4-ping-stopped.png" />
+  <br />
+  <sub><i>The moment the VM was cut off from the network.</i></sub>
+</p>
+
+✅ **Confirmed:** the VM was contained. It stopped answering pings once the isolation was applied.
+
+### Step 5: Release the VM
+
+Once isolation had finished, I chose **Release from isolation** in the same menu and pinged the VM again.
+
+<p align="center">
+  <img width="700" alt="Ping getting steady replies from the VM again after release" src="step5-ping-resumed.png" />
+  <br />
+  <sub><i>After release: the VM is answering again.</i></sub>
+</p>
+
+✅ **Confirmed:** the VM was back on the network, without anyone touching it in person.
+
+### Cleaning Up
+
+A VM set up this way shouldn't stay exposed. To close it back up, turn the firewall on again and delete the `dangerallowallinbound` rule from the NSG:
+
+```powershell
+Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True
+```
+
+---
+
+## 📊 Results
+
+| Stage | Ping from my computer |
+| :-- | :-- |
+| Before isolation | 🟢 Steady replies |
+| Isolated (10:33:36 AM) | 🔴 Request timed out |
+| After release | 🟢 Steady replies |
+
+---
+
+## 💡 What I'd Do Differently in Production
+
+- **Keep the firewall on.** A single rule allowing ping from one address would have been enough for this test.
+- **Never allow all inbound traffic.** NSG rules should be limited to the sources and ports that are needed.
+- **Check what the device does before isolating it.** Isolating a laptop affects one person, but isolating a domain controller can affect everyone.
+- **Investigate before releasing.** A real device should only be reconnected after the threat is confirmed gone.
+
+---
+
+## 🎯 Skills Demonstrated
+
+- Onboarding a device to Microsoft Defender for Endpoint and verifying its logs with KQL
+- Containing and restoring an endpoint with Microsoft Defender for Endpoint
+- Applying the NIST incident response life cycle to a hands-on scenario
+- Troubleshooting connectivity through Windows Firewall and Azure NSGs
+- Testing a security control and recording evidence that it worked
