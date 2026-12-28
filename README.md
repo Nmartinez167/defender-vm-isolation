@@ -245,13 +245,11 @@ I haven't published the package itself because it contains private details about
 
 The Security log showed **2,048 failed logons from a single outside address** (`115.245.191.x`). Someone was trying to guess their way in over the network while the VM was exposed.
 
-```mermaid
-xychart-beta
-    title "Failed logons from the attacker, per 5 minutes"
-    x-axis ["10:05", "10:10", "10:15", "10:20", "10:25", "10:30", "10:35", "10:40", "10:45", "10:50", "10:55", "11:00", "11:05", "11:10", "11:15", "11:20", "11:25", "11:30", "11:35", "11:40"]
-    y-axis "Failed logons" 0 --> 220
-    bar [22, 79, 87, 43, 168, 129, 0, 0, 0, 0, 54, 175, 173, 176, 176, 173, 176, 212, 181, 24]
-```
+<p align="center">
+  <img width="800" alt="Bar chart of failed logons per 5 minutes: steady attempts from 10:08 AM, none while the VM was isolated, then more from 10:58 AM until 11:40 AM" src="part3-attack-timeline.png" />
+  <br />
+  <sub><i>2,048 failed logons, with a gap while the VM was isolated.</i></sub>
+</p>
 
 **The gap in the middle is the isolation.** The attack stopped when I isolated the VM and picked up again after I released it:
 
