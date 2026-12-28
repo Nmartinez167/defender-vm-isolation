@@ -21,9 +21,11 @@ In this lab I first **onboarded** an Azure VM to Microsoft Defender for Endpoint
 
 To prove the isolation worked, I pinged the VM from my own computer before, during and after.
 
+Then I collected an **investigation package** from the VM and found something I hadn't planned for: **a real password-guessing attack from the internet, which stopped the second I isolated the machine.** [Jump to the findings](#finding-1-a-real-attack-from-the-internet).
+
 | | |
 | :-- | :-- |
-| 🎯 **Goal** | Onboard a VM, contain it remotely, confirm it is cut off, then restore it safely |
+| 🎯 **Goal** | Onboard a VM, contain it remotely, confirm it is cut off, restore it, then investigate what happened |
 | 🧪 **Test** | Continuous ping from my own computer, outside Azure |
 | 🧰 **Tools** | Defender for Endpoint, Azure VM, network security groups, Windows Firewall, PowerShell, KQL |
 
@@ -147,6 +149,8 @@ DeviceProcessEvents
 
 Windows Firewall blocks incoming pings by default, so I turned it off on the VM for the Domain, Private and Public profiles using `wf.msc`.
 
+The VM's Security log recorded the change at **9:54:11 AM**, with one event (ID 4950) for each of the three profiles.
+
 This command shows the state of all three profiles. `Enabled` should be `False` for each one:
 
 ```powershell
@@ -231,20 +235,81 @@ Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True
 
 ---
 
+## 🔎 Part 3: Investigating the VM
+
+The next day, I used **Collect Investigation Package** in Defender to pull evidence from the VM. It gathers logs, running processes, network connections, startup items, scheduled tasks and program history into one file.
+
+I haven't published the package itself because it contains private details about the machine. All times below are US Central.
+
+### Finding 1: A Real Attack From the Internet
+
+The Security log showed **2,048 failed logons from a single outside address** (`115.245.191.x`). Someone was trying to guess their way in over the network while the VM was exposed.
+
+```mermaid
+xychart-beta
+    title "Failed logons from the attacker, per 5 minutes"
+    x-axis ["10:05", "10:10", "10:15", "10:20", "10:25", "10:30", "10:35", "10:40", "10:45", "10:50", "10:55", "11:00", "11:05", "11:10", "11:15", "11:20", "11:25", "11:30", "11:35", "11:40"]
+    y-axis "Failed logons" 0 --> 220
+    bar [22, 79, 87, 43, 168, 129, 0, 0, 0, 0, 54, 175, 173, 176, 176, 173, 176, 212, 181, 24]
+```
+
+**The gap in the middle is the isolation.** The attack stopped when I isolated the VM and picked up again after I released it:
+
+| Time | What happened |
+| :-: | :-- |
+| 9:54:11 AM | I turned off the Windows Firewall for the lab |
+| 10:08:40 AM | First failed logon, **less than 15 minutes later** |
+| 10:33:36 AM | 🔒 I submitted the isolation. The attacker's last attempt was in the **same second** |
+| 10:33:56 AM | The network logon behind my own Bastion connection ended |
+| 10:33 to 10:58 AM | 🟢 **No attempts for almost 25 minutes** |
+| 10:58:27 AM | 🔴 The attempts started again after the release |
+
+**Did they get in?** I found no sign of it:
+
+- Every attempt failed because the username didn't exist (code `0xC0000064`). They tried names like `Administrator`, `admin` and `User`.
+- Three anonymous connections from the same address were accepted, but these don't log in to a user account.
+- Every successful logon to my account came from an internal address, through Azure Bastion.
+
+This command counts the failed logons in the exported log by address:
+
+```powershell
+Get-WinEvent -FilterHashtable @{ Path = '.\Security.evtx'; Id = 4625 } |
+    ForEach-Object { ([xml]$_.ToXml()).Event.EventData.Data | Where-Object Name -eq 'IpAddress' } |
+    Group-Object '#text' | Sort-Object Count -Descending | Select-Object Count, Name
+```
+
+### Finding 2: Tor Browser Had Been Used
+
+The package also showed Tor Browser on the VM, which ties into my [Tor threat hunt](https://github.com/Nmartinez167/threat-hunting-scenario-tor). Windows keeps traces of programs that have run, even after they are closed:
+
+| Time | Evidence | Where it was recorded |
+| :-: | :-- | :-- |
+| 11:04:35 AM | Tor Browser 16.0.4 installer run from the Downloads folder | Prefetch |
+| 11:05:06 AM | Tor Browser first opened from the Desktop | Prefetch |
+| 11:40:07 AM | Last recorded Tor Browser activity | Registry (BAM) |
+
+It wasn't running when I collected the package the next day. This evidence proves the browser was opened, but not which sites were visited or whether it connected to the Tor network.
+
+### What the Investigation Added
+
+The ping showed me the VM was unreachable. The logs showed why that matters: isolation cut off a real attacker, not just my test.
+
+---
+
 ## 📊 Results
 
-| Stage | Ping from my computer |
-| :-- | :-- |
-| Before isolation | 🟢 Steady replies |
-| Isolated (10:33:36 AM) | 🔴 Request timed out |
-| After release | 🟢 Steady replies |
+| Stage | Ping from my computer | Attacker's logon attempts |
+| :-- | :-- | :-- |
+| Before isolation | 🟢 Steady replies | 🔴 528 |
+| Isolated (10:33:36 AM) | 🔴 Request timed out | 🟢 None |
+| After release | 🟢 Steady replies | 🔴 1,520 |
 
 ---
 
 ## 💡 What I'd Do Differently in Production
 
 - **Keep the firewall on.** A single rule allowing ping from one address would have been enough for this test.
-- **Never allow all inbound traffic.** NSG rules should be limited to the sources and ports that are needed.
+- **Never allow all inbound traffic.** This VM was under attack within 15 minutes of its firewall going off. NSG rules should be limited to the sources and ports that are needed.
 - **Check what the device does before isolating it.** Isolating a laptop affects one person, but isolating a domain controller can affect everyone.
 - **Investigate before releasing.** A real device should only be reconnected after the threat is confirmed gone.
 
@@ -254,6 +319,8 @@ Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True
 
 - Onboarding a device to Microsoft Defender for Endpoint and verifying its logs with KQL
 - Containing and restoring an endpoint with Microsoft Defender for Endpoint
+- Investigating Windows Security logs to identify a password-guessing attack and check whether it succeeded
+- Building a timeline from several sources of evidence
 - Applying the NIST incident response life cycle to a hands-on scenario
 - Troubleshooting connectivity through Windows Firewall and Azure NSGs
 - Testing a security control and recording evidence that it worked
