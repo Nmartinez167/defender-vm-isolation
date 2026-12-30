@@ -27,7 +27,7 @@ Then I collected an **investigation package** from the VM and found something I 
 | :-- | :-- |
 | 🎯 **Goal** | Onboard a VM, contain it remotely, confirm it is cut off, restore it, then investigate what happened |
 | 🧪 **Test** | Continuous ping from my own computer, outside Azure |
-| 🧰 **Tools** | Defender for Endpoint, Azure VM, network security groups, Windows Firewall, PowerShell, KQL |
+| 🧰 **Tools** | Defender for Endpoint, Azure VM, Microsoft Sentinel, network security groups, Windows Firewall, PowerShell, KQL |
 
 ---
 
@@ -298,6 +298,7 @@ DeviceLogonEvents
 Defender showed the same address, matching usernames and the same start time, down to the second. But it recorded only **100 attempts**, ending at 10:16:13 AM, while the Windows log had **2,048**, ending at 11:40:31 AM.
 
 **What I learned:** Defender was enough to spot the attack, but not to measure it. For the full picture, I needed the Windows log from the investigation package.
+
 ### Finding 2: Tor Browser Had Been Used
 
 The package also showed Tor Browser on the VM, which ties into my [Tor threat hunt](https://github.com/Nmartinez167/threat-hunting-scenario-tor). Windows keeps traces of programs that have run, even after they are closed:
@@ -313,6 +314,61 @@ It wasn't running when I collected the package the next day. This evidence prove
 ### What the Investigation Added
 
 The ping showed me the VM was unreachable. The logs showed why that matters: isolation cut off a real attacker, not just my test.
+
+---
+
+## 🌍 Part 4: Mapping Logon Attempts
+
+Part 3 looked at one attacker on one VM. This Microsoft Sentinel workbook asks the bigger question: **where in the world are logon attempts coming from, and did any succeed?**
+
+📄 **[Get the workbook](logon-origins-workbook.json)**
+
+| Part of the workbook | What it shows |
+| :-- | :-- |
+| **World map** | One bubble per outside address. Bigger and redder means more attempts, and the label shows how many succeeded |
+| **Table** | The same addresses with successes, failures, devices targeted and account names tried |
+| **Time range** | From the last hour up to the last 30 days |
+
+**How the query works**
+
+This is a shortened version of the query behind the map:
+
+```kql
+DeviceLogonEvents
+| where RemoteIPType == "Public" and isnotempty(RemoteIP)
+| where LogonType in ("Network", "RemoteInteractive")
+| extend geo = geo_info_from_ip_address(RemoteIP)
+| summarize Attempts  = count(),
+            Successes = countif(ActionType == "LogonSuccess"),
+            Failures  = countif(ActionType == "LogonFailed")
+         by RemoteIP, Country = tostring(geo.country), City = tostring(geo.city)
+| order by Successes desc, Attempts desc
+```
+
+1. **Keep only internet addresses,** so internal logons don't clutter the map.
+2. **Keep only remote logons,** meaning network and Remote Desktop.
+3. **Look up the location** of each address.
+4. **Count successes and failures separately,** and list successes first.
+
+**What to look for:** a big bubble full of failures is noisy, but a **success from an unexpected country** is the one to investigate first.
+
+**Keep in mind:**
+
+- Locations are approximate, and an attacker can hide behind a VPN or someone else's computer.
+- The counts can be low. In Part 3, Defender recorded 100 of the 2,048 failed logons.
+
+<details>
+<summary><b>How to use the workbook</b></summary>
+<br />
+
+You need a Sentinel workspace that receives the `DeviceLogonEvents` table from Defender.
+
+1. Replace `<subscription-id>`, `<resource-group>` and `<workspace-name>` in the file with your own. I removed the originals.
+2. In Microsoft Sentinel, open **Workbooks** and add a new workbook.
+3. Choose **Edit**, then open the **Advanced Editor** (`</>`).
+4. Paste in the file, then choose **Apply** and save.
+
+</details>
 
 ---
 
