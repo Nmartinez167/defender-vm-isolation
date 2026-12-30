@@ -276,6 +276,28 @@ Get-WinEvent -FilterHashtable @{ Path = '.\Security.evtx'; Id = 4625 } |
     Group-Object '#text' | Sort-Object Count -Descending | Select-Object Count, Name
 ```
 
+**Checking it in Defender**
+
+I then searched Defender's own logs for the same attack:
+
+```kql
+DeviceLogonEvents
+| where DeviceName =~ "nelson-mde-test"
+| where Timestamp between (datetime(2026-12-27 15:00:00) .. datetime(2026-12-27 18:00:00))
+| where ActionType == "LogonFailed" and isnotempty(RemoteIP)
+| summarize Attempts = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Usernames = make_set(AccountName) by RemoteIP
+| sort by Attempts desc
+```
+
+<p align="center">
+  <img width="800" alt="Defender advanced hunting result showing 100 failed logons from one address, first seen at 10:08:40 AM" src="part3-defender-logon-query.png" />
+  <br />
+  <sub><i>The only address with failed logons in the results, first seen at 10:08:40 AM.</i></sub>
+</p>
+
+Defender showed the same address, matching usernames and the same start time, down to the second. But it recorded only **100 attempts**, ending at 10:16:13 AM, while the Windows log had **2,048**, ending at 11:40:31 AM.
+
+**What I learned:** Defender was enough to spot the attack, but not to measure it. For the full picture, I needed the Windows log from the investigation package.
 ### Finding 2: Tor Browser Had Been Used
 
 The package also showed Tor Browser on the VM, which ties into my [Tor threat hunt](https://github.com/Nmartinez167/threat-hunting-scenario-tor). Windows keeps traces of programs that have run, even after they are closed:
