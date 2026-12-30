@@ -317,7 +317,9 @@ The ping showed me the VM was unreachable. The logs showed why that matters: iso
 
 ---
 
-## 🌍 Part 4: Mapping Logon Attempts
+## 🌍 Part 4: Mapping Logons and Connections
+
+### Inbound: Who Is Trying to Log In
 
 Part 3 looked at one attacker on one VM. This Microsoft Sentinel workbook asks the bigger question: **where in the world are logon attempts coming from, and did any succeed?**
 
@@ -357,13 +359,36 @@ DeviceLogonEvents
 - Locations are approximate, and an attacker can hide behind a VPN or someone else's computer.
 - The counts can be low. In Part 3, Defender recorded 100 of the 2,048 failed logons.
 
+### Outbound: Where the VM Connected
+
+The first workbook looks at who is trying to get **in**. This one looks at where `nelson-mde-test` connected **out** to. That matters because a compromised computer often contacts its attacker, and that traffic leaves from the inside.
+
+📄 **[Get the outbound workbook](outbound-connections-workbook.json)**
+
+It has a map and a table. The table lists each address with the programs that connected to it, the ports used and when it was first and last seen. This is the core of the query:
+
+```kql
+DeviceNetworkEvents
+| where DeviceName =~ "nelson-mde-test"
+| where ActionType !startswith "Inbound"
+| where RemoteIPType == "Public" and isnotempty(RemoteIP)
+| extend Host = extract(@"^(?:[a-z]+://)?([^/:?]+)", 1, tolower(RemoteUrl))
+| where not(Host matches regex @"(^|\.)(microsoft|windows|windowsupdate|azure|office|msftncsi)\.com$")
+```
+
+- **One VM only.** The workspace is shared, so without the device filter the map shows every computer in it.
+- **No inbound connections.** Otherwise, someone attacking the VM could look like a place it connected to.
+- **Less noise.** Common Microsoft traffic is removed by checking the actual domain, so a lookalike such as `evilmicrosoft.com` would still show up.
+
+**What to look for:** programs that shouldn't be there. On this VM, that means `tor.exe` from my [Tor threat hunt](https://github.com/Nmartinez167/threat-hunting-scenario-tor).
+
 <details>
-<summary><b>How to use the workbook</b></summary>
+<summary><b>How to use the workbooks</b></summary>
 <br />
 
-You need a Sentinel workspace that receives the `DeviceLogonEvents` table from Defender.
+You need a Sentinel workspace that receives the `DeviceLogonEvents` and `DeviceNetworkEvents` tables from Defender.
 
-1. Replace `<subscription-id>`, `<resource-group>` and `<workspace-name>` in the file with your own. I removed the originals.
+1. Replace `<subscription-id>`, `<resource-group>` and `<workspace-name>` in the file with your own. I removed the originals. For the outbound workbook, change the device name too.
 2. In Microsoft Sentinel, open **Workbooks** and add a new workbook.
 3. Choose **Edit**, then open the **Advanced Editor** (`</>`).
 4. Paste in the file, then choose **Apply** and save.

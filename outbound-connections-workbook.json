@@ -1,0 +1,125 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# 🌍 Outbound Connections: nelson-mde-test\n\nMaps the outside addresses (`RemoteIP`) that **one VM** connected to, from `DeviceNetworkEvents`, with common Microsoft traffic removed. **Bigger and redder bubbles mean more connections.**\n\n> Locations come from `geo_info_from_ip_address()` and are approximate."
+      },
+      "name": "header",
+      "id": "ae466b87-b7c3-4dcb-a356-12408591d3af"
+    },
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "tr",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 2592000000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ]
+            }
+          }
+        ],
+        "style": "pills"
+      },
+      "name": "parameters",
+      "id": "c3dad6f4-c288-46ce-9008-c8422df6cf2e"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Where the VM Connected\n\nEach bubble is one outside address. The table below shows which program made each connection. **Look for programs you don't expect, such as `tor.exe`.**"
+      },
+      "name": "text-network",
+      "id": "3ecabee4-5796-4dc5-b199-cfd38d2b6ca0"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// === Outbound connections from one VM (map) ===\nDeviceNetworkEvents\n| where Timestamp {TimeRange}\n// Only my VM\n| where DeviceName =~ \"nelson-mde-test\"\n// Leave out connections coming in to the VM\n| where ActionType !startswith \"Inbound\"\n// Only outside addresses\n| where RemoteIPType == \"Public\" and isnotempty(RemoteIP)\n// Remove common Microsoft traffic by checking the actual domain\n| extend Host = extract(@\"^(?:[a-z]+://)?([^/:?]+)\", 1, tolower(RemoteUrl))\n| where not(Host matches regex @\"(^|\\.)(microsoft|windows|windowsupdate|azure|office|msftncsi)\\.com$\")\n// Look up the location of each address\n| extend geo = geo_info_from_ip_address(RemoteIP)\n| extend Latitude  = toreal(geo.latitude),\n         Longitude = toreal(geo.longitude),\n         Country   = tostring(geo.country),\n         State     = tostring(geo.state),\n         City      = tostring(geo.city)\n| where isnotnull(Latitude) and isnotnull(Longitude)\n// One bubble per address\n| summarize Connections = count(),\n            Processes   = make_set(InitiatingProcessFileName, 25),\n            Ports       = make_set(RemotePort, 15),\n            SampleUrl   = take_anyif(Host, isnotempty(Host))\n         by RemoteIP, Country, State, City, Latitude, Longitude\n| extend MapLabel = strcat(iff(isempty(SampleUrl), RemoteIP, SampleUrl), \" (\", Country, \")\")\n| project Latitude, Longitude, MapLabel, Connections, Processes, Ports, SampleUrl, RemoteIP, Country, State, City\n| order by Connections desc",
+        "size": 0,
+        "title": "Outbound connections from nelson-mde-test",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "map",
+        "mapSettings": {
+          "locInfo": "LatLong",
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "sizeSettings": "Connections",
+          "sizeAggregation": "Sum",
+          "labelSettings": "MapLabel",
+          "legendMetric": "Connections",
+          "legendAggregation": "Sum",
+          "legendColor": "Connections",
+          "itemColorSettings": {
+            "nodeColorField": "Connections",
+            "colorAggregation": "Sum",
+            "type": "heatmap",
+            "heatmapPalette": "greenRed"
+          }
+        },
+        "crossComponentResources": [
+          "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.OperationalInsights/workspaces/<workspace-name>"
+        ]
+      },
+      "name": "map-network",
+      "id": "afd65b4a-175e-4d3f-84b7-748d3a3522e2"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Same connections as the map, listed with the program that made them\nDeviceNetworkEvents\n| where Timestamp {TimeRange}\n// Only my VM\n| where DeviceName =~ \"nelson-mde-test\"\n// Leave out connections coming in to the VM\n| where ActionType !startswith \"Inbound\"\n| where RemoteIPType == \"Public\" and isnotempty(RemoteIP)\n| extend Host = extract(@\"^(?:[a-z]+://)?([^/:?]+)\", 1, tolower(RemoteUrl))\n| where not(Host matches regex @\"(^|\\.)(microsoft|windows|windowsupdate|azure|office|msftncsi)\\.com$\")\n| extend geo = geo_info_from_ip_address(RemoteIP)\n| summarize Connections = count(),\n            Processes   = make_set(InitiatingProcessFileName, 25),\n            Ports       = make_set(RemotePort, 15),\n            FirstSeen   = min(Timestamp),\n            LastSeen    = max(Timestamp)\n         by Host, RemoteIP,\n            Country = tostring(geo.country),\n            State   = tostring(geo.state),\n            City    = tostring(geo.city)\n| order by Connections desc",
+        "size": 0,
+        "title": "Addresses and the programs that connected to them",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "crossComponentResources": [
+          "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.OperationalInsights/workspaces/<workspace-name>"
+        ]
+      },
+      "name": "grid-network",
+      "id": "5e4475fd-4a25-483f-a91e-3e8efbd82ee9"
+    }
+  ],
+  "fallbackResourceIds": [
+    "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.OperationalInsights/workspaces/<workspace-name>"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json",
+  "context": {
+    "ownerId": "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.OperationalInsights/workspaces/<workspace-name>"
+  }
+}
