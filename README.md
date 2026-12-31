@@ -371,11 +371,21 @@ The first workbook looks at who is trying to get **in**. This one looks at where
   <sub><i>30 days of outbound connections from one VM. Bigger and redder means more connections.</i></sub>
 </p>
 
-Most connections went to the **United States**, with a smaller group in **Europe**.
+Most connections went to the **United States**, with a smaller group in **Europe** and a few in **Asia**, outside this view.
 
-**A big bubble isn't automatically a bad one.** The busiest addresses show up as plain IP addresses because Defender had no web address for them. My filter works on web addresses, so it can't remove Microsoft traffic that doesn't have one. The next step is to check which program made each connection.
+**A big bubble isn't automatically a bad one.** The busiest addresses show up as plain IP addresses because Defender had no web address for them. My filter works on web addresses, so it can't remove Microsoft traffic that doesn't have one. To judge a connection, I check which program made it.
 
-It has a map and a table. The table lists each address with the programs that connected to it, the ports used and when it was first and last seen. This is the core of the query:
+The table under the map answers that. It lists each address with the programs that connected to it, the ports used and when it was first and last seen:
+
+<p align="center">
+  <img width="800" alt="Table of outside addresses with country, connection count and the programs that connected, including msedge.exe, onedrive.exe and svchost.exe" src="part4-outbound-table.png" />
+  <br />
+  <sub><i>Part of the table. The program names here are ones normally seen on Windows.</i></sub>
+</p>
+
+These rows list names such as `msedge.exe`, `onedrive.exe` and `svchost.exe`, which are normal on a Windows computer. A familiar name isn't proof on its own, because malware can copy it, but it helps decide what to check first.
+
+This is the core of the query:
 
 ```kql
 DeviceNetworkEvents
