@@ -400,7 +400,15 @@ DeviceNetworkEvents
 - **No inbound connections.** Otherwise, someone attacking the VM could look like a place it connected to.
 - **Less noise.** Common Microsoft traffic is removed by checking the actual domain, so a lookalike such as `evilmicrosoft.com` would still show up.
 
-**What to look for:** programs that shouldn't be there. On this VM, that means `tor.exe` from my [Tor threat hunt](https://github.com/Nmartinez167/threat-hunting-scenario-tor).
+**What to look for:** programs that shouldn't be there. On this VM, that means `tor.exe`. I searched for it by name in Defender and found four outside addresses:
+
+<p align="center">
+  <img width="800" alt="Addresses tor.exe connected to: two in the United States on ports 443 and 9001, and one in the Netherlands on port 443" src="part4-tor-connections.png" />
+  <br />
+  <sub><i>Three of the four addresses that Tor contacted.</i></sub>
+</p>
+
+Each one shows just **one connection** here, so on the map they would be tiny bubbles next to the busy ones. That's why I check the program name and not only the size of the bubble. The full story is in my [Tor threat hunt](https://github.com/Nmartinez167/threat-hunting-scenario-tor).
 
 <details>
 <summary><b>How to use the workbooks</b></summary>
