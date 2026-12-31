@@ -410,13 +410,56 @@ DeviceNetworkEvents
 
 Each one shows just **one connection** here, so on the map they would be tiny bubbles next to the busy ones. That's why I check the program name and not only the size of the bubble. The full story is in my [Tor threat hunt](https://github.com/Nmartinez167/threat-hunting-scenario-tor).
 
+### Outbound: How Much Data Left
+
+Counting connections doesn't show how much was sent, and stolen data has to leave somehow. This map uses Azure flow logs to show **how much data** `nelson-mde-test` sent to each location over 7 days.
+
+📄 **[Get the data workbook](data-sent-workbook.json)**
+
+<p align="center">
+  <img width="800" alt="Map of data sent out by nelson-mde-test, with one large red bubble in Virginia and small green bubbles in the United States, Europe and India" src="part4-data-sent-map.png" />
+  <br />
+  <sub><i>Bigger and redder means more data sent. Totals are in bytes.</i></sub>
+</p>
+
+Two things needed an explanation: the **large bubble in Virginia** (about 73 MB) and the **small one in India**, because it was unexpected. I matched the flow logs with Defender's records to see which programs were responsible:
+
+<p align="center">
+  <img width="800" alt="Addresses with country, kilobytes sent, flow type and program. The Virginia and India addresses are AzurePublic, and one Luxembourg address is ExternalPublic" src="part4-data-sent-table.png" />
+  <br />
+  <sub><i>Five of the seven results.</i></sub>
+</p>
+
+| Destination | What I found |
+| :-- | :-- |
+| 🇺🇸 **Virginia** | The two addresses shown belong to Microsoft Azure and were contacted by `sensesampleuploader.exe`, part of Defender for Endpoint. The busiest address, `20.10.127.197`, is a direct neighbor but isn't in this screenshot |
+| 🇮🇳 **India** | Two Microsoft Azure addresses, contacted by programs that come with Windows. Only about 78 KB in total |
+| 🇱🇺 **Luxembourg** | About 4 MB sent by `svchost.exe` to an address outside Azure. This is the one I would look into next |
+
+**Result:** the two bubbles that stood out look like normal Microsoft traffic, based on the rows I checked.
+
+The key part of the query splits up the flow log's address field, which packs seven values together:
+
+```kql
+NTANetAnalytics
+| where SubType == "FlowLog"
+| where SrcVm has "nelson-mde-test" and isnotempty(DestPublicIps)
+| mv-expand Entry = split(DestPublicIps, " ") to typeof(string)
+| extend Parts = split(Entry, "|")
+| extend PublicIp = tostring(Parts[0]),
+         BytesOut = tolong(Parts[5]),
+         BytesIn  = tolong(Parts[6])
+```
+
+**Keep in mind:** the map adds together addresses at the same location but labels the bubble with only one of them. The table is the better place to judge a single address.
+
 <details>
 <summary><b>How to use the workbooks</b></summary>
 <br />
 
-You need a Sentinel workspace that receives the `DeviceLogonEvents` and `DeviceNetworkEvents` tables from Defender.
+You need a Sentinel workspace that receives the `DeviceLogonEvents` and `DeviceNetworkEvents` tables from Defender. The data workbook also needs `NTANetAnalytics`, which comes from virtual network flow logs with traffic analytics turned on.
 
-1. Replace `<subscription-id>`, `<resource-group>` and `<workspace-name>` in the file with your own. I removed the originals. For the outbound workbook, change the device name too.
+1. Replace `<subscription-id>`, `<resource-group>` and `<workspace-name>` in the file with your own. I removed the originals. For the two outbound workbooks, change the device name too.
 2. In Microsoft Sentinel, open **Workbooks** and add a new workbook.
 3. Choose **Edit**, then open the **Advanced Editor** (`</>`).
 4. Paste in the file, then choose **Apply** and save.
