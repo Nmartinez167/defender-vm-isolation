@@ -434,9 +434,26 @@ Two things needed an explanation: the **large bubble in Virginia** (about 73 MB)
 | :-- | :-- |
 | 🇺🇸 **Virginia** | The two addresses shown belong to Microsoft Azure and were contacted by `sensesampleuploader.exe`, part of Defender for Endpoint. The busiest address, `20.10.127.197`, is a direct neighbor but isn't in this screenshot |
 | 🇮🇳 **India** | Two Microsoft Azure addresses, contacted by programs that come with Windows. Only about 78 KB in total |
-| 🇱🇺 **Luxembourg** | About 4 MB sent by `svchost.exe` to an address outside Azure. This is the one I would look into next |
+| 🇱🇺 **Luxembourg** | About 4 MB sent by `svchost.exe` to an address outside Azure, so I looked closer. It was **Windows Update** |
 
-**Result:** the two bubbles that stood out look like normal Microsoft traffic, based on the rows I checked.
+**How I solved Luxembourg:** `svchost.exe` is a normal Windows program, but it runs many different services, so the name alone doesn't explain much. Defender had no web address for the first connection I opened, so I checked the extra details it saves for web traffic:
+
+```kql
+DeviceNetworkEvents
+| where DeviceName =~ "nelson-mde-test"
+| where RemoteIP == "109.61.38.38"
+| extend Host = tostring(parse_json(AdditionalFields).host)
+| summarize Events = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp)
+         by ActionType, RemoteUrl, Host
+```
+
+<p align="center">
+  <img width="700" alt="Defender record showing the VM requested download.windowsupdate.com from the Luxembourg address" src="part4-windows-update.png" />
+  <br />
+  <sub><i>The site was <code>download.windowsupdate.com</code>.</i></sub>
+</p>
+
+**Result:** all three look like normal Microsoft traffic, based on the rows I checked.
 
 The key part of the query splits up the flow log's address field, which packs seven values together:
 
