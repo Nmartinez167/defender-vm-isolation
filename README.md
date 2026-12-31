@@ -365,6 +365,16 @@ The first workbook looks at who is trying to get **in**. This one looks at where
 
 📄 **[Get the outbound workbook](outbound-connections-workbook.json)**
 
+<p align="center">
+  <img width="800" alt="Map of outbound connections from nelson-mde-test, with most bubbles in the United States and a smaller group in Europe" src="part4-outbound-map.png" />
+  <br />
+  <sub><i>30 days of outbound connections from one VM. Bigger and redder means more connections.</i></sub>
+</p>
+
+Most connections went to the **United States**, with a smaller group in **Europe**.
+
+**A big bubble isn't automatically a bad one.** The busiest addresses show up as plain IP addresses because Defender had no web address for them. My filter works on web addresses, so it can't remove Microsoft traffic that doesn't have one. The next step is to check which program made each connection.
+
 It has a map and a table. The table lists each address with the programs that connected to it, the ports used and when it was first and last seen. This is the core of the query:
 
 ```kql
